@@ -34,19 +34,19 @@ MIN_BUY_LAMPORTS = 10_000_000        # guardrail: round trip >= 0.01 SOL
 MIN_AGE_SLOTS = 20                   # ignore a coin until it has traded a little
 MAX_AGE_SLOTS = 600                  # ... and stop considering it after this age
 WINDOW_SLOTS = 300                   # momentum window, in slots
-MIN_BUYS = 5                         # distinct buy trades in the window
-MIN_BUYERS = 3                       # distinct buyers in the window
-MIN_NET_BUY_LAMPORTS = 50_000_000    # net buy flow (buys - sells) in window
-MIN_PRICE_UP = 0.06                  # price must be up >= 6% from creation
+MIN_BUYS = 8                         # distinct buy trades in the window
+MIN_BUYERS = 5                       # distinct buyers in the window
+MIN_NET_BUY_LAMPORTS = 100_000_000   # net buy flow (buys - sells) in window
+MIN_PRICE_UP = 0.10                  # price must be up >= 10% from creation
 MAX_PRICE_UP = 0.80                  # ... but not already up > 80%
 NEAR_HIGH = 0.95                     # price within 5% of the window high
 MIN_REAL_SOL = 300_000_000           # real SOL reserves between 0.3 ...
 MAX_REAL_SOL = 60_000_000_000        # ... and 60 SOL
-TAKE_PROFIT = 1.35                   # sell when marked value >= 1.35x cost
-STOP_LOSS = 0.80                     # sell when marked value <= 0.80x cost
+TAKE_PROFIT = 1.25                 # sell when marked value >= 1.25x cost
+STOP_LOSS = 0.85                     # sell when marked value <= 0.85x cost
 TRAIL_TRIGGER = 1.15                 # arm the trailing stop at +15%
-TRAIL_GIVEBACK = 0.85                # ... sell when value falls to 85% of peak
-MAX_HOLD_SLOTS = 2400                # hard exit after this many slots held
+TRAIL_GIVEBACK = 0.90                # ... sell when value falls to 90% of peak
+MAX_HOLD_SLOTS = 1200                # hard exit after this many slots held
 PANIC_SELL_LAMPORTS = 500_000_000    # one sell trade >= 0.5 SOL -> exit
 CURVE_FEE = 0.0125                   # protocol + creator fee on the sell side
 BUY_SLIPPAGE_BPS = 1000
@@ -364,6 +364,10 @@ def _entry_signal(state, mint, now):
         return False
     if buy_sol - sell_sol < MIN_NET_BUY_LAMPORTS:
         return False
+    # Buys must dominate the window's flow, not just edge out sells: a
+    # coin whose tape is half sells is churn, not momentum.
+    if buy_sol < 2 * sell_sol:
+        return False
     last = curve.price()
     if last <= 0:
         return False
@@ -372,7 +376,10 @@ def _entry_signal(state, mint, now):
         return False
     if last < high * NEAR_HIGH:
         return False
-    if net_new <= 0 or net_new < net_old:
+    # Flow must be ACCELERATING, not merely flat: the second half of the
+    # window needs at least 1.5x the first half's net buy flow. Round 1
+    # accepted any non-decreasing flow and bought into stalling coins.
+    if net_new <= 0 or net_new < net_old * 3 // 2:
         return False
     return True
 
